@@ -1,0 +1,300 @@
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <title>Dude Mejorado - Versión Final</title>
+    <script src="//cdn.jsdelivr.net/npm/phaser@3.11.0/dist/phaser.js"></script>
+    <style type="text/css">
+        body {
+            /* Centra el juego en la pantalla */
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #333;
+        }
+    </style>
+</head>
+<body>
+
+<script type="text/javascript">
+
+// --- ESCENA 1: MENÚ PRINCIPAL (MenuScene) ---
+class MenuScene extends Phaser.Scene {
+    constructor() {
+        super('MenuScene');
+    }
+
+    preload() {
+        this.load.image('sky', 'fond.png');
+    }
+
+    create() {
+        // Fondo del menú
+        this.add.image(400, 300, 'sky');
+
+        // Título
+        this.add.text(400, 150, 'DUDE JUMP - The Game', { fontSize: '50px', fill: '#FFF' }).setOrigin(0.5);
+
+        // Botón de Jugar - Single Player
+        const playButtonSP = this.add.text(400, 300, 'Iniciar Juego (Jugador 1)', { fontSize: '32px', fill: '#0F0' })
+            .setOrigin(0.5)
+            .setInteractive()
+            .on('pointerdown', () => this.scene.start('GameScene', { level: 1, mode: 'single' }))
+            .on('pointerover', () => playButtonSP.setStyle({ fill: '#FF0' }))
+            .on('pointerout', () => playButtonSP.setStyle({ fill: '#0F0' }));
+
+        // Botón de Multijugador - Local
+        const playButtonMP = this.add.text(400, 400, 'Jugar Multijugador (2 Jugadores)', { fontSize: '32px', fill: '#00F' })
+            .setOrigin(0.5)
+            .setInteractive()
+            .on('pointerdown', () => this.scene.start('GameScene', { level: 1, mode: 'multi' }))
+            .on('pointerover', () => playButtonMP.setStyle({ fill: '#FF0' }))
+            .on('pointerout', () => playButtonMP.setStyle({ fill: '#00F' }));
+
+        this.add.text(400, 550, 'Controles: P1 (Flechas) | P2 (WASD)', { fontSize: '16px', fill: '#FFF' }).setOrigin(0.5);
+    }
+}
+
+// --- ESCENA 2: JUEGO PRINCIPAL (GameScene) ---
+class GameScene extends Phaser.Scene {
+    constructor() {
+        super('GameScene');
+        this.level = 1;
+        this.gameOver = false;
+        this.mode = 'single';
+    }
+
+    init(data) {
+        this.level = data.level || 1;
+        this.mode = data.mode || 'single';
+        this.gameOver = false;
+    }
+
+    preload() {
+        this.load.image('sky', 'fond.png');
+        this.load.image('ground', 'plat.png');
+        this.load.image('star', 'moneda.png');
+        this.load.image('bomb', 'ninja.png');
+        this.load.spritesheet('dude', 'c.png', { frameWidth: 32, frameHeight: 32 });
+    }
+
+    create() {
+        this.add.image(400, 300, 'sky');
+
+        // 1. Configuración de Plataformas (Base de los niveles)
+        this.platforms = this.physics.add.staticGroup();
+        this.createLevel(this.level);
+
+        // 2. Jugador 1
+        this.player1 = this.physics.add.sprite(100, 450, 'dude');
+        this.player1.setBounce(0.2);
+        this.player1.setCollideWorldBounds(true);
+        this.player1.tint = 0xFFFFFF; // Color blanco/normal
+        this.player1.score = 0; // Inicializar score
+
+        // 3. Jugador 2 (Multijugador)
+        if (this.mode === 'multi') {
+            this.player2 = this.physics.add.sprite(700, 450, 'dude');
+            this.player2.setBounce(0.2);
+            this.player2.setCollideWorldBounds(true);
+            this.player2.tint = 0x00A0FF; // Color diferente (azul)
+            this.player2.score = 0; // Inicializar score
+        }
+
+        // Animaciones (Compartidas)
+        this.anims.create({ key: 'left', frames: this.anims.generateFrameNumbers('dude', { start: 3, end: 4 }), frameRate: 10, repeat: -1 });
+        this.anims.create({ key: 'turn', frames: [{ key: 'dude', frame: 2 }], frameRate: 10 });
+        this.anims.create({ key: 'right', frames: this.anims.generateFrameNumbers('dude', { start: 3, end: 5 }), frameRate: 10, repeat: -1 });
+
+        // Controles
+        this.cursors = this.input.keyboard.createCursorKeys(); // P1: Flechas
+        if (this.mode === 'multi') {
+            this.cursors2 = this.input.keyboard.addKeys({ up: Phaser.Input.Keyboard.KeyCodes.W, left: Phaser.Input.Keyboard.KeyCodes.A, right: Phaser.Input.Keyboard.KeyCodes.D }); // P2: WASD
+        }
+
+        // Estrellas
+        this.stars = this.physics.add.group({
+            key: 'star', repeat: 11, setXY: { x: 12, y: 0, stepX: 70 }
+        });
+        this.stars.children.iterate(function (child) {
+            child.setBounceY(Phaser.Math.FloatBetween(0.4, 0.8));
+        });
+
+        // Bombas
+        this.bombs = this.physics.add.group();
+
+        // Texto de Score y Nivel
+        this.scoreText = this.add.text(16, 16, `Score: 0 | Nivel: ${this.level}`, { fontSize: '32px', fill: '#000' });
+        if (this.mode === 'multi') {
+            this.player2ScoreText = this.add.text(500, 16, `P2 (Azul) Score: 0`, { fontSize: '32px', fill: '#00F' });
+        }
+
+        // Colisiones
+        this.physics.add.collider(this.player1, this.platforms);
+        this.physics.add.collider(this.stars, this.platforms);
+        this.physics.add.collider(this.bombs, this.platforms);
+
+        if (this.mode === 'multi') {
+            this.physics.add.collider(this.player2, this.platforms);
+            this.physics.add.collider(this.player1, this.player2); // Jugadores colisionan entre sí
+        }
+
+        // Overlap (Recoger estrellas)
+        this.physics.add.overlap(this.player1, this.stars, this.collectStar, null, this);
+        if (this.mode === 'multi') {
+            this.physics.add.overlap(this.player2, this.stars, this.collectStar, null, this);
+        }
+
+        // Overlap (Ser golpeado por bomba)
+        this.physics.add.collider(this.player1, this.bombs, this.hitBomb, null, this);
+        if (this.mode === 'multi') {
+            this.physics.add.collider(this.player2, this.bombs, this.hitBomb, null, this);
+        }
+    }
+
+    // --- Lógica de Niveles (Mejora 2 - Plataformas Corregidas) ---
+    createLevel(level) {
+        // Base: Suelo principal
+        this.platforms.create(400, 568, 'ground').setScale(2).refreshBody();
+
+        if (level === 1) {
+            // Nivel 1: El diseño original
+            this.platforms.create(600, 400, 'ground');
+            this.platforms.create(50, 250, 'ground');
+            this.platforms.create(750, 220, 'ground');
+        } else if (level === 2) {
+            // Nivel 2: Plataformas separadas (¡CORREGIDO!)
+            this.platforms.create(150, 450, 'ground'); // Izquierda abajo
+            this.platforms.create(400, 300, 'ground'); // Centro
+            this.platforms.create(650, 450, 'ground'); // Derecha abajo
+            this.platforms.create(750, 200, 'ground'); // Derecha arriba
+            this.platforms.create(50, 150, 'ground'); // Izquierda arriba
+        }
+        // Puedes añadir más niveles aquí (level === 3, etc.)
+    }
+
+    update() {
+        if (this.gameOver) {
+            return;
+        }
+        this.handlePlayerMovement(this.player1, this.cursors);
+        if (this.mode === 'multi' && this.player2) {
+            this.handlePlayerMovement(this.player2, this.cursors2);
+        }
+    }
+
+    handlePlayerMovement(player, controls) {
+        if (controls.left.isDown) {
+            player.setVelocityX(-160);
+            player.anims.play('left', true);
+        } else if (controls.right.isDown) {
+            player.setVelocityX(160);
+            player.anims.play('right', true);
+        } else {
+            player.setVelocityX(0);
+            player.anims.play('turn');
+        }
+
+        if (controls.up.isDown && player.body.touching.down) {
+            player.setVelocityY(-330);
+        }
+    }
+
+    collectStar(player, star) {
+        star.disableBody(true, true);
+
+        player.score += 10;
+        if (this.mode === 'multi') {
+            if (player === this.player1) {
+                this.scoreText.setText(`P1 Score: ${player.score} | Nivel: ${this.level}`);
+            } else {
+                this.player2ScoreText.setText(`P2 (Azul) Score: ${player.score}`);
+            }
+        } else {
+            this.scoreText.setText(`Score: ${player.score} | Nivel: ${this.level}`);
+        }
+
+        if (this.stars.countActive(true) === 0) {
+            // Todas las estrellas recogidas
+            if (this.level === 1) {
+                // Pasar al Nivel 2
+                this.scene.restart({ level: 2, mode: this.mode });
+            } else {
+                // Último nivel: reaparecer estrellas y una bomba
+                this.stars.children.iterate((child) => {
+                    child.enableBody(true, child.x, 0, true, true);
+                });
+
+                // Lógica de aparición de bomba (similar al original)
+                var x = (player.x < 400) ? Phaser.Math.Between(400, 800) : Phaser.Math.Between(0, 400);
+                var bomb = this.bombs.create(x, 16, 'bomb');
+                bomb.setBounce(1);
+                bomb.setCollideWorldBounds(true);
+                bomb.setVelocity(Phaser.Math.Between(-200, 200), 20);
+                bomb.allowGravity = false;
+            }
+        }
+    }
+
+    // --- Lógica de Game Over (Con botón Volver a Jugar) ---
+    hitBomb(player, bomb) {
+        this.physics.pause();
+        player.setTint(0xff0000);
+        player.anims.play('turn');
+        this.gameOver = true;
+
+        let winnerText = '';
+        if (this.mode === 'multi') {
+            // Determinar el ganador
+            const winner = (player === this.player1) ? this.player2 : this.player1;
+            winnerText = `\n¡${(player === this.player1) ? 'Jugador 2 (Azul) Gana!' : 'Jugador 1 Gana!'} | Score: ${winner.score}`;
+        } else {
+             winnerText = `\nScore Final: ${player.score}`;
+        }
+
+        // Texto de Game Over
+        this.add.text(400, 200, `¡GAME OVER!${winnerText}`, { fontSize: '40px', fill: '#F00' })
+            .setOrigin(0.5);
+
+        // BOTÓN "VOLVER A JUGAR" 
+        const restartButton = this.add.text(400, 350, 'VOLVER A JUGAR', { fontSize: '36px', fill: '#0F0' })
+            .setOrigin(0.5)
+            .setInteractive()
+            .on('pointerdown', () => this.scene.start('GameScene', { level: 1, mode: this.mode })) // Inicia en Nivel 1 manteniendo el modo
+            .on('pointerover', () => restartButton.setStyle({ fill: '#FF0' }))
+            .on('pointerout', () => restartButton.setStyle({ fill: '#0F0' }));
+
+        // Botón "IR AL MENÚ PRINCIPAL"
+        const menuButton = this.add.text(400, 450, 'IR AL MENÚ PRINCIPAL', { fontSize: '32px', fill: '#FFF' })
+            .setOrigin(0.5)
+            .setInteractive()
+            .on('pointerdown', () => this.scene.start('MenuScene'))
+            .on('pointerover', () => menuButton.setStyle({ fill: '#FF0' }))
+            .on('pointerout', () => menuButton.setStyle({ fill: '#FFF' }));
+    }
+}
+
+
+// --- CONFIGURACIÓN GLOBAL DEL JUEGO ---
+var config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 300 },
+            debug: false
+        }
+    },
+    // Definimos ambas escenas para que el juego sepa cómo empezar
+    scene: [ MenuScene, GameScene ]
+};
+
+var game = new Phaser.Game(config);
+
+</script>
+
+</body>
+</html>
